@@ -1,3 +1,4 @@
+#include "../aoc.h"
 #include <assert.h>
 #include <ctype.h>
 #include <inttypes.h>
