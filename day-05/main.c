@@ -113,6 +113,61 @@ void parseCommands(char *line) {
   numCommands = i;
 }
 
+typedef struct Stack {
+  int items[9999];
+  int top;
+} Stack;
+
+void init(Stack *s) { s->top = -1; }
+
+bool isEmpty(Stack *s) { return s->top == -1; }
+
+void push(Stack *s, int value) {
+  LOG_DEBUG("push %d\n", value);
+  s->items[++(s->top)] = value;
+}
+
+int pop(Stack *s) {
+  if (isEmpty(s)) {
+    return -1;
+  }
+  return s->items[(s->top)--];
+}
+
+int peek(Stack *s) {
+  if (isEmpty(s)) {
+    return -1;
+  }
+  return s->items[s->top];
+}
+
+int64_t solve2() {
+  Stack s;
+  Stack *stack = &s;
+  init(stack);
+  push(stack, 0);
+  bool seen[10000];
+  while (!isEmpty(stack)) {
+    int val = pop(stack);
+    for (int i = 0; i < numCommands; i++) {
+      int newVal = commands[i].call(val, &commands[i].ctx);
+      if (newVal > 9999 || seen[newVal]) {
+        continue;
+      }
+      seen[newVal] = true;
+      push(stack, newVal);
+    }
+  }
+
+  int64_t part2 = 0;
+  for (size_t i = 0; i < sizeof(seen); i++) {
+    if (seen[i]) {
+      part2 += i;
+    }
+  }
+  return part2;
+}
+
 int main(void) {
   char line[8192];
   fgets(line, sizeof(line), stdin);
@@ -121,7 +176,6 @@ int main(void) {
   parseCommands(line);
 
   int64_t part1 = 0;
-  int64_t part2 = 0;
 
   bool seen[65535];
   for (int i = 0; i < numCommands; i++) {
@@ -158,7 +212,7 @@ int main(void) {
   }
 
   printf("Part 1: %" PRId64 "\n", part1);
-  printf("Part 2: %" PRId64 "\n", part2);
+  printf("Part 2: %" PRId64 "\n", solve2());
 
   return 0;
 }
