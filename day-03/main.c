@@ -41,9 +41,9 @@ void parse_forest() {
 void print_forest() {
   for (int row = 0; row < rows; row++) {
     for (int col = 0; col < cols; col++) {
-      DEBUG(forest[row][col] ? "#" : ".");
+      LOG_DEBUG(forest[row][col] ? "#" : ".");
     }
-    DEBUG("\n");
+    LOG_DEBUG("\n");
   }
 }
 
@@ -111,27 +111,27 @@ int64_t solve2() {
       for (int right = 1; right <= maxOver; right++) {
         // down < row; down <= cols - col - right
         int maxDown = MIN(MAX(0, col), rows - row - right);
-        DEBUG("%d\n", maxDown);
+        LOG_DEBUG("%d\n", maxDown);
 
         for (int down = 0; down <= maxDown; down++) {
-          DEBUG("Checking (row %d, col %d) over %d down %d\n", row, col, right,
+          LOG_DEBUG("Checking (row %d, col %d) over %d down %d\n", row, col, right,
                 down);
           int one[3] = {row + down, col + right, 0};
           int two[3] = {(row + down) + right, col + right - down, 0};
           int three[3] = {row + down + right - down, col + right - down - right,
                           0};
-          DEBUG("one ");
+          LOG_DEBUG("one ");
           one[2] = (forest[one[0]][one[1]]) ? 1 : 0;
-          DEBUG("two ");
+          LOG_DEBUG("two ");
           two[2] = (forest[two[0]][two[1]]) ? 1 : 0;
-          DEBUG("three %d %d", row + down + right - down,
+          LOG_DEBUG("three %d %d", row + down + right - down,
                 col + right - down - right);
           three[2] = (forest[three[0]][three[1]]) ? 1 : 0;
 
-          DEBUG("(%d, %d) %d | ", one[0], one[1], one[2]);
-          DEBUG("(%d, %d) %d | ", two[0], two[1], two[2]);
-          DEBUG("(%d, %d) %d | ", three[0], three[1], three[2]);
-          DEBUG("\n\n");
+          LOG_DEBUG("(%d, %d) %d | ", one[0], one[1], one[2]);
+          LOG_DEBUG("(%d, %d) %d | ", two[0], two[1], two[2]);
+          LOG_DEBUG("(%d, %d) %d | ", three[0], three[1], three[2]);
+          LOG_DEBUG("\n\n");
 
           part2 += one[2] && two[2] && three[2];
         }

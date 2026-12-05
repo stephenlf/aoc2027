@@ -4,10 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define DEBUG(...)                                                             \
+#ifdef DEBUG
+#define LOG_DEBUG(...)                                                         \
   do {                                                                         \
     if (getenv("DEBUG") != NULL)                                               \
       fprintf(stderr, __VA_ARGS__);                                            \
   } while (0)
-
+#else
+#define LOG_DEBUG(...) ((void)0)
+#endif
 #endif

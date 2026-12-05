@@ -9,9 +9,9 @@
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 #define LEN(a) (sizeof(a) / sizeof((a)[0]))
-#define DEBUG(...)                                                             \
+#define LOG_DEBUG(...)                                                             \
   do {                                                                         \
-    if (getenv("DEBUG") != NULL)                                               \
+    if (getenv("LOG_DEBUG") != NULL)                                               \
       fprintf(stderr, __VA_ARGS__);                                            \
   } while (0);
 
@@ -85,7 +85,7 @@ int main(void) {
   while (fgets(line, sizeof(line), stdin)) {
     line[strcspn(line, "\r\n")] = '\0';
 
-    DEBUG("%s\n", line);
+    LOG_DEBUG("%s\n", line);
     printf("Part 1: %" PRId64 "\n", solve(line));
     qsort(line, strlen(line), sizeof(char), cmp);
     printf("Part 2: %" PRId64 "\n", solve(line));

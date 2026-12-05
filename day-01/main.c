@@ -10,9 +10,9 @@
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 #define LEN(a) (sizeof(a) / sizeof((a)[0]))
-#define DEBUG(...)                                                             \
+#define LOG_DEBUG(...)                                                             \
   do {                                                                         \
-    if (getenv("DEBUG") != NULL)                                               \
+    if (getenv("LOG_DEBUG") != NULL)                                               \
       fprintf(stderr, __VA_ARGS__);                                            \
   } while (0);
 
@@ -32,7 +32,7 @@ int revCmp(const void *a, const void *b) { return -1 * cmp(a, b); }
 void debug(Count cs[], int size) {
   for (int i = 0; i < size; i++) {
     Count c = cs[i];
-    DEBUG("Count {id: %d, count: %d}\n", c.id, c.count);
+    LOG_DEBUG("Count {id: %d, count: %d}\n", c.id, c.count);
   }
 }
 
@@ -63,12 +63,12 @@ int main(void) {
         Count c = {.id = id, .count = 1};
         counts[i] = c;
         numCounts++;
-        DEBUG("Putting id: %d at index %d\n", id, i);
+        LOG_DEBUG("Putting id: %d at index %d\n", id, i);
         break;
       } else if (counts[i].id == id) {
         counts[i].count++;
         break;
-        DEBUG("Bumping count of %d to %d\n", id, counts[i].count);
+        LOG_DEBUG("Bumping count of %d to %d\n", id, counts[i].count);
       }
     }
   }
