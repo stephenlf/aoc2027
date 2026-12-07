@@ -20,7 +20,10 @@ Light lights[NUM_LIGHTS] = {};
 const int UNASSIGNED = 0;
 const int PULLED = -1;
 
-bool isBlank(int *light) { return light[0] == UNASSIGNED; }
+bool isBlank(int *light) {
+  return light[0] == UNASSIGNED && light[1] == UNASSIGNED &&
+         light[2] == UNASSIGNED && light[3] == UNASSIGNED;
+}
 
 bool allNeighborspullped(int *light) {
   return light[0] == PULLED && light[1] == PULLED && light[2] == PULLED &&
@@ -197,15 +200,186 @@ int64_t part1() {
   }
 }
 
+// Calculated previously. sqrt of number of unique light IDs
+#define GRID_SIZE 41
+
+void printGrid(int coords[41][41]) {
+  for (int y = 0; y < GRID_SIZE; y++) {
+    for (int x = 0; x < GRID_SIZE; x++) {
+      LOG_DEBUG("%5d", coords[x][y]);
+    }
+    LOG_DEBUG("\n");
+  }
+}
+
+bool containsPair(int *light, int valA, int valB) {
+  bool aFound, bFound = false;
+  if (valA == 0 && valB == 0) {
+    return neighborCount(light) == 2;
+  }
+  for (int i = 0; i < 4; i++) {
+    if (light[i] == valA) {
+      aFound = true;
+    } else if (light[i] == valB) {
+      bFound = true;
+    }
+  }
+  return aFound && bFound;
+}
+
+// Returns true if val is in light's neighbor list
+bool neighbors(int *light, int val) {
+  for (int i = 0; i < 4; i++) {
+    if (light[i] == val) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void clearLight(int *light) {
+  for (int i = 0; i < 4; i++) {
+    light[0] = 0;
+  }
+}
+
+int findAnyCorner(Light *lights) {
+  for (int i = 0; i < NUM_LIGHTS; i++) {
+    if (isBlank(lights[i])) {
+      continue;
+    }
+    if (neighborCount(lights[i]) == 2) {
+      LOG_DEBUG("%d is a corner\n", i);
+      return i;
+    }
+  }
+  return -1;
+}
+
+bool seen[NUM_LIGHTS];
+
+int findEdge(Light *lights, int neighborId, bool *seen) {
+  int *neighbor = lights[neighborId];
+  for (int i = 0; i < 4; i++) {
+    if (neighbor[i] == 0) {
+      break;
+    }
+    int candidateEdge = neighbor[i];
+    LOG_DEBUG("Checking if %d is an edge\n", candidateEdge);
+    if (seen[candidateEdge]) {
+      // Already in grid
+      LOG_DEBUG("Already seen\n");
+      continue;
+    }
+    if (neighborCount(lights[candidateEdge]) < 4) {
+      return candidateEdge;
+    }
+  }
+  return -1;
+}
+
+int translate(int x) { return x + 20; }
+
+int reflect(int y) { return y + (2 * (33 - y)); }
+
+void part2() {
+  int coords[GRID_SIZE][GRID_SIZE];
+  // Already placed
+  // dis = Chebyshev distance.
+  // Follow edge from top-left corner out, populating ids
+  printLights(lights);
+  LOG_DEBUG("HELP %d\n", neighborCount(lights[4]));
+  int x1, y1, x2, y2, x3, y3, x2026, y2026 = 0;
+  for (int dis = 0; dis < 2 * GRID_SIZE; dis++) {
+    int x = dis;
+    int y = 0;
+
+    while (x >= 0) {
+      if (x >= GRID_SIZE || y >= GRID_SIZE) {
+        x--;
+        y++;
+        continue;
+      }
+
+      int neighAId;
+      int neighBId;
+      if (x == 0) {
+        neighAId = 0;
+      } else {
+        neighAId = coords[x - 1][y];
+      }
+      if (y == 0) {
+        neighBId = 0;
+      } else {
+        neighBId = coords[x][y - 1];
+      }
+
+      LOG_DEBUG("Identifying (%d, %d)\n", x, y);
+      int toPlace = 0;
+      if (x == 0 && y == 0) {
+        // First slot
+        toPlace = findAnyCorner(lights);
+      } else if (x == 0 || y == 0 || x == 40 || y == 40) {
+        // Find an edge piece that hasn't been used yet
+        toPlace = findEdge(lights, MAX(neighAId, neighBId), seen);
+      } else {
+        // Find piece shared by neighA and neighB
+        int *neighA = lights[neighAId];
+        int *neighB = lights[neighBId];
+        for (int i = 0; i < 4; i++) {
+          int candidate = neighA[i];
+          if (!seen[candidate] && neighbors(neighB, candidate)) {
+            toPlace = candidate;
+            break;
+          }
+          toPlace = -1;
+        }
+      }
+
+      if (toPlace == -1) {
+        printf("BAD PLACEMENT OF (%d, %d)\n", x, y);
+        printGrid(coords);
+        break;
+      } else {
+        LOG_DEBUG("Placing %d at (%d, %d)\n", toPlace, x, y);
+      }
+      coords[x][y] = toPlace;
+      seen[toPlace] = true;
+      if (toPlace == 1) {
+        x1 = x;
+        y1 = y;
+      }
+      if (toPlace == 2) {
+        x2 = x;
+        y2 = y;
+      }
+      if (toPlace == 3) {
+        x3 = x;
+        y3 = y;
+      }
+      if (toPlace == 2026) {
+        x2026 = x;
+        y2026 = y;
+      }
+      x--;
+      y++;
+    }
+  }
+  printGrid(coords);
+
+  // Determine offset
+  LOG_DEBUG("1: (%d, %d) 2: (%d, %d) 3: (%d, %d)\n", translate(x1), reflect(y1),
+            translate(x2), reflect(y2), translate(x3), reflect(y3));
+  printf("2026: (%d, %d)\n", translate(x2026), reflect(y2026));
+}
+
 int main(void) {
-  int64_t part2 = 0;
 
   parseLights();
   printLights(lights);
 
-  printf("===Parsed lights===\n");
   printf("Part 1: %" PRId64 "\n", part1());
-  printf("Part 2: %" PRId64 "\n", part2);
+  part2();
 
   return 0;
 }
