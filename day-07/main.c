@@ -1,7 +1,9 @@
 #include "../aoc.h"
 #include <assert.h>
 #include <ctype.h>
+#include <float.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,9 +18,14 @@
 #define LABEL_SIZE 8
 
 typedef struct Coord {
-  int64_t x;
-  int64_t y;
+  double x;
+  double y;
 } Coord;
+
+Coord newCoord(double x, double y) {
+  Coord coord = {.x = x, .y = y};
+  return coord;
+}
 
 Coord coNeg(Coord coord) {
   coord.x *= -1;
@@ -42,263 +49,212 @@ bool coEq(Coord left, Coord right) {
   return left.x == right.x && left.y == right.y;
 }
 
+void handle_sigterm(int sig) { _Exit(EXIT_SUCCESS); }
+
+typedef struct Label {
+  char data[7];
+} Label;
+
+Label newLabel(char *txt) {
+  Label l = {};
+  strcpy(l.data, txt);
+  return l;
+}
+
+bool labelEq(Label left, Label right) {
+  return strcmp(left.data, right.data) == 0;
+}
+
+typedef enum InstructionType {
+  /** No information is known. Just a label. */
+  NONE,
+  /** Exact position known at `pos` */
+  EXACT,
+  /** Position known relative to `a`: `pos + a` */
+  RELATIVE,
+  /** Position halfway between `pos` and `a` */
+  BETWEEN1,
+  /** Position halfway between `a` and `b` */
+  BETWEEN2,
+} InstructionType;
+
+typedef struct Instruction {
+  Label label;
+  Label a;
+  Label b;
+  Coord pos;
+  InstructionType type;
+} Instruction;
+
+typedef struct Fmt {
+  char data[127];
+} Fmt;
+
+Fmt fmtInstruction(Instruction instruction) {
+  Fmt fmt = {};
+  switch (instruction.type) {
+  case NONE:
+    snprintf(fmt.data, sizeof(fmt.data), "Instruction(type=NONE, label='%s')",
+             instruction.label.data);
+    break;
+  case EXACT:
+    snprintf(fmt.data, sizeof(fmt.data),
+             "Instruction(type=EXACT, label='%s', pos=(%.1f,%.1f))",
+             instruction.label.data, instruction.pos.x, instruction.pos.y);
+    break;
+  case RELATIVE:
+    snprintf(fmt.data, sizeof(fmt.data),
+             "Instruction(type=RELATIVE, label='%s', relativeTo='%s', "
+             "offset=(%.1f,%.1f))",
+             instruction.label.data, instruction.a.data, instruction.pos.x,
+             instruction.pos.y);
+    break;
+  case BETWEEN1:
+    snprintf(fmt.data, sizeof(fmt.data),
+             "Instruction(type=BETWEEN1, label='%s', a='%s', b=(%.2f, %.2f))",
+             instruction.label.data, instruction.a.data, instruction.pos.x,
+             instruction.pos.y);
+    break;
+  case BETWEEN2:
+    snprintf(fmt.data, sizeof(fmt.data),
+             "Instruction(type=BETWEEN2, label='%s', a='%s', b='%s')",
+             instruction.label.data, instruction.a.data, instruction.b.data);
+    break;
+  }
+  // Ensure null-terminated
+  fmt.data[sizeof(fmt.data) - 1] = '\0';
+  return fmt;
+}
+
+Instruction newNone(Label label) {
+  Instruction none = {.label = label, .type = NONE};
+  return none;
+}
+
+Instruction newExact(Label label, Coord pos) {
+  Instruction exact = {.label = label, .pos = pos, .type = EXACT};
+  return exact;
+}
+
+Instruction newRelative(Label label, Label relativeTo, Coord offset) {
+  Instruction relative = {
+      .label = label, .a = relativeTo, .pos = offset, .type = RELATIVE};
+  return relative;
+}
+
+Instruction newBetween2(Label label, Label a, Label b) {
+  Instruction between2 = {.label = label, .a = a, .b = b, .type = BETWEEN2};
+  return between2;
+}
+
 /**
- * Turn a variable into an index into `labels`
- * Column [0] is reserved for constants.
- * E.g. These equations:
- *   A = 10,20
- *   B = A (+4,-2)
- *   C = (A + B) / 2
- * becomes this matrix:
- *   10,20 =  A
- *   4,-2  = -A  +  B
- *   0,0   =  -A + -B + C*2
- *
- * Const  A   B   C
- * 10,20   1
- * +4,-2  -1   1
- *        -1  -1  2
+ * Convert BETWEEN2 to BETWEEN1 in-place by passing in EXACT which matches a
+ * or b. Returns `true` if conversion was successful.
  */
-char labels[EXPR_COUNT][LABEL_SIZE];
-int numLabels = 1;
-int64_t getIndex(char *label) {
-  for (int64_t i = 1; i < EXPR_COUNT; i++) {
-    if (!labels[i][0]) {
-      strcpy(labels[i], label);
-      numLabels++;
-      LOG_DEBUG("Added label %s at idx %ld\n", label, i);
-      return i;
+bool narrowBetween(Instruction *between2, const Instruction *exact) {
+  if (exact->type != EXACT) {
+    return false;
+  }
+  if (labelEq(exact->label, between2->a)) {
+    // Swap a and b to prepare for next check
+    strcpy(between2->a.data, between2->b.data);
+    strcpy(between2->b.data, exact->label.data);
+  }
+  if (labelEq(exact->label, between2->b)) {
+    // Clear b, update pos, and convert to BETWEEN1
+    memset(between2->b.data, 0, sizeof(between2->b.data));
+    between2->pos = exact->pos;
+    between2->type = BETWEEN1;
+    return true;
+  }
+  return false;
+}
+
+/** Convert BETWEEN1 to EXACT in-place. Return true if successfully resolved. */
+bool resolveBetween1(Instruction *between1, const Instruction *exact) {
+  if (exact->type != EXACT || !labelEq(between1->a, exact->label)) {
+    return false;
+  }
+  // Clear out a, set pos, and update type.
+  memset(between1->a.data, 0, sizeof(between1->a.data));
+  between1->pos.x = (between1->pos.x + exact->pos.x) / 2;
+  between1->pos.y = (between1->pos.y + exact->pos.y) / 2;
+  between1->type = EXACT;
+  return true;
+}
+
+/** Convert RELATIVE to EXACT in-place. Return true if successfully resolve. */
+bool resolveRelative(Instruction *relative, const Instruction *exact) {
+  if (relative->type != RELATIVE || exact->type != EXACT ||
+      !labelEq(relative->a, exact->label)) {
+    return false;
+  }
+  memset(relative->a.data, 0, sizeof(relative->a.data));
+  relative->pos.x += exact->pos.x;
+  relative->pos.y += exact->pos.y;
+  relative->type = EXACT;
+  return true;
+}
+
+bool resolve(Instruction *toResolve, const Instruction *evidence) {
+  LOG_DEBUG("Resolving\n");
+  LOG_DEBUG("  : %s\n", fmtInstruction(*toResolve).data);
+  LOG_DEBUG("  : %s\n", fmtInstruction(*evidence).data);
+  bool success = false;
+  switch (toResolve->type) {
+  case NONE:
+    LOG_DEBUG("No data\n");
+    return false;
+  case EXACT:
+    LOG_DEBUG("Already resolved\n");
+    return false;
+  case RELATIVE:
+    success = resolveRelative(toResolve, evidence);
+    break;
+  case BETWEEN1:
+    success = resolveBetween1(toResolve, evidence);
+    break;
+  case BETWEEN2:
+    success = narrowBetween(toResolve, evidence);
+    break;
+  }
+  if (success) {
+    LOG_DEBUG("Success :)\n");
+    LOG_DEBUG("  > %s\n", fmtInstruction(*toResolve).data);
+
+  } else {
+    LOG_DEBUG("Nothin'\n");
+  }
+  return false;
+}
+
+/** All parsed instructions, grouped by label. */
+Instruction all[1024][3];
+
+int main() {
+  Instruction exact = newExact(newLabel("A"), newCoord(10, 20));
+  Instruction relative =
+      newRelative(newLabel("B"), exact.label, newCoord(-5, 5));
+  Instruction between = newBetween2(newLabel("C"), exact.label, relative.label);
+
+  Instruction instructions[3] = {exact, relative, between};
+  bool again = true;
+  while (again) {
+    again = false;
+    for (int i = 0; i < 3; i++) {
+      for (int j = 0; j < 3; j++) {
+        if (i == j) {
+          continue;
+        }
+        again = again || resolve(&instructions[i], &instructions[j]);
+      }
     }
-    if (strcmp(labels[i], label) == 0) {
-      return i;
-    }
   }
-  LOG_DEBUG("Couldn't find %s\n", label);
-  return -1;
-}
 
-Coord matrix[EXPR_COUNT][EXPR_COUNT];
-
-/** Scalar multiply a row in place */
-void rowMult(Coord *row, int64_t scalar) {
-  for (int col = 0; col < numLabels; col++) {
-    row[col] = coMult(row[col], scalar);
-  }
-}
-
-/** Integer divide a row in place */
-void rowDiv(Coord *row, int64_t scalar) {
-  for (int col = 0; col < numLabels; col++) {
-    row[col].x /= scalar;
-    row[col].y /= scalar;
-  }
-}
-
-void rowSwap(Coord *left[EXPR_COUNT], Coord *right[EXPR_COUNT]) {
-  if (*left == *right) {
-    return;
-  }
-  Coord *tmp = *left;
-  *left = *right;
-  *right = tmp;
-}
-
-/** Add right INTO left, modifying left in place */
-void rowAdd(Coord left[EXPR_COUNT], Coord right[EXPR_COUNT]) {
-  for (int i = 0; i < numLabels; i++) {
-    left[i] = coAdd(left[i], right[i]);
-  }
-}
-
-/** Scalar multiply a row and return a copy. Copy must be `free`d */
-Coord *rowClone(Coord *row) {
-  size_t rowSize = sizeof(Coord) * EXPR_COUNT;
-  Coord *cpy = malloc(rowSize);
-  memcpy(cpy, row, rowSize);
-  return cpy;
-}
-
-void reallyPrintMatrix(Coord matrix[EXPR_COUNT][EXPR_COUNT], int highlightRow);
-void printMatrix(Coord matrix[EXPR_COUNT][EXPR_COUNT], int highlightRow) {
-  if (numLabels > 10) {
-    return;
-  }
-  reallyPrintMatrix(matrix, highlightRow);
-}
-void reallyPrintMatrix(Coord matrix[EXPR_COUNT][EXPR_COUNT], int highlightRow) {
-  LOG_DEBUG("          ");
-  for (int i = 0; i < numLabels; i++) {
-    LOG_DEBUG("[       %-10s]", labels[i]);
-  }
   LOG_DEBUG("\n");
-  for (int row = 1; row < numLabels; row++) {
-    if (row == highlightRow) {
-      LOG_DEBUG("\x1b[31;1m");
-    } else {
-      LOG_DEBUG("\x1b[0m");
-    }
-    LOG_DEBUG("%8s  ", labels[row]);
-    for (int col = 0; col < numLabels; col++) {
-      Coord coord = matrix[row][col];
-      if (col == 0) {
-
-        LOG_DEBUG("(%8ld,%8ld)", coord.x, coord.y);
-      } else {
-        LOG_DEBUG("(%8ld)", coord.x);
-      }
-    }
-    LOG_DEBUG("\n");
+  for (int i = 0; i < 3; i++) {
+    LOG_DEBUG("+ %s\n", fmtInstruction(instructions[i]).data);
   }
-  LOG_DEBUG("\n");
-  LOG_DEBUG("\x1b[0m");
-}
-
-const Coord IDENT = {1, 1};
-const Coord ORIGIN = {0, 0};
-
-void parseExpressions() {
-  char line[63];
-  while (fgets(line, sizeof(line), stdin)) {
-    // Three patterns:
-    // 1. $label is at x,y
-    // 2. $label is [+-]x,[+-]y from $firstNeighbor
-    // 3. $label is between $firstNeighbor and $secondNeighbor
-
-    char *space = strchr(line, ' ');
-    if (!space) {
-      continue;
-    }
-    space = strchr(&space[1], ' ');
-
-    if (space[1] == 'a') {
-      // is at ...
-      char label[LABEL_SIZE] = {};
-      Coord pos = {0, 0};
-      sscanf(line, "%s is at %ld,%ld", label, &pos.x, &pos.y);
-      int64_t idx = getIndex(label);
-      matrix[idx][idx] = IDENT;
-      matrix[idx][0] = pos;
-    } else if (space[1] == 'b') {
-      // is between ...
-      char label[LABEL_SIZE] = {};
-      char firstNeighbor[LABEL_SIZE] = {};
-      char secondNeighbor[LABEL_SIZE] = {};
-      sscanf(line, "%s is between %s and %s", label, firstNeighbor,
-             secondNeighbor);
-      int64_t idx = getIndex(label);
-      int64_t firstNeighIdx = getIndex(firstNeighbor);
-      int64_t secondNeighIdx = getIndex(secondNeighbor);
-      matrix[idx][idx] = coMult(IDENT, 2);
-      matrix[idx][firstNeighIdx] = coNeg(IDENT);
-      matrix[idx][secondNeighIdx] = coNeg(IDENT);
-    } else {
-      char label[LABEL_SIZE] = {};
-      Coord offset = {0, 0};
-      char neighbor[LABEL_SIZE] = {};
-      sscanf(line, "%s is %li,%li from %s", label, &offset.x, &offset.y,
-             neighbor);
-      int64_t idx = getIndex(label);
-      int64_t neighIdx = getIndex(neighbor);
-      matrix[idx][idx] = IDENT;
-      matrix[idx][0] = offset;
-      matrix[idx][neighIdx] = coNeg(IDENT);
-    }
-  }
-
-  printMatrix(matrix, 0);
-  LOG_DEBUG("\n");
-}
-
-void part1() {
-  // Implementation of Gaussian Elimination base on description in
-  // Elementary Linear Algebra 5e; Howard Anton; 1987; p. 11-12
-  int shovelIdx = getIndex("SHOVEL\0");
-  for (int col = 1; col < numLabels; col++) {
-    if (col % 10 == 0) {
-      LOG_DEBUG("Row %d of %d\n", col, numLabels);
-    }
-    if (!coEq(matrix[col][col], ORIGIN)) {
-      // Normalize all roots to factor of 2 to avoid int division issues.
-      int overcorrection = matrix[col][col].x;
-      rowMult(matrix[col], 2);
-      rowDiv(matrix[col], overcorrection);
-      printMatrix(matrix, col);
-    }
-    for (int row = col; row < numLabels; row++) {
-      if (row == col) {
-        continue;
-      }
-      if (!coEq(matrix[col][col], coMult(IDENT, 2)) &&
-          coEq(matrix[row][col], coMult(IDENT, 2))) {
-        // This is the root. Bring it to the top.
-        rowSwap((Coord **)&matrix[row], (Coord **)&matrix[col]);
-        LOG_DEBUG("Swap %s and %s\n", labels[row], labels[col]);
-        char tmp[8] = {};
-        strcpy(tmp, labels[row]);
-        strcpy(labels[row], labels[col]);
-        strcpy(labels[col], tmp);
-        printMatrix(matrix, row);
-        printMatrix(matrix, col);
-        continue;
-      }
-      if (!coEq(matrix[row][col], ORIGIN)) {
-        Coord *root = rowClone(matrix[col]);
-        int64_t scale = root[col].x / matrix[row][col].x;
-        rowMult(root, -1);
-        rowMult(matrix[row], scale);
-        rowAdd(matrix[row], root);
-        free(root);
-        printMatrix(matrix, row);
-      }
-    }
-  }
-  LOG_DEBUG("Heading back up!\n");
-  printMatrix(matrix, 0);
-  for (int row = numLabels - 1; row > 0; row--) {
-    for (int col = numLabels - 1; col > row; col--) {
-      if (!coEq(matrix[row][col], ORIGIN) && !coEq(matrix[col][col], ORIGIN)) {
-        Coord *root = rowClone(matrix[col]);
-        int64_t scale = root[col].x / matrix[row][col].x;
-        rowDiv(root, -1 * scale);
-        rowAdd(matrix[row], root);
-        free(root);
-        printMatrix(matrix, row);
-      }
-    }
-  }
-  printMatrix(matrix, 0);
-
-  LOG_DEBUG("Last pass. Bring it back down to 1.\n");
-  for (int row = 1; row < numLabels; row++) {
-    rowDiv(matrix[row], 2);
-    printMatrix(matrix, row);
-  }
-
-  printMatrix(matrix, 0);
-
-  shovelIdx = getIndex("SHOVEL\0");
-  LOG_DEBUG("Solving for (%d) SHOVEL\n", shovelIdx);
-  printMatrix(matrix, shovelIdx);
-
-  Coord shovel = matrix[shovelIdx][0];
-  reallyPrintMatrix(matrix, 0);
-  printf("%ld,%ld", shovel.x, shovel.y);
-}
-
-int main(void) {
-  int64_t part2 = 0;
-
-  strcpy(labels[0], "Const\0");
-
-  parseExpressions();
-  reallyPrintMatrix(matrix, 0);
-
-  return 1;
-
-  printf("Part 1: ");
-  part1();
-  printf("\n");
-  printf("Part 2: %" PRId64 "\n", part2);
 
   return 0;
 }
