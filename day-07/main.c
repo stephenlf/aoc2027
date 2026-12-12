@@ -124,8 +124,8 @@ Fmt fmtInstruction(Instruction instruction) {
   return fmt;
 }
 
-Instruction newNone(Label label) {
-  Instruction none = {.label = label, .type = NONE};
+Instruction newNone() {
+  Instruction none = {.type = NONE};
   return none;
 }
 
@@ -195,16 +195,13 @@ bool resolveRelative(Instruction *relative, const Instruction *exact) {
 }
 
 bool resolve(Instruction *toResolve, const Instruction *evidence) {
-  LOG_DEBUG("Resolving\n");
   LOG_DEBUG("  : %s\n", fmtInstruction(*toResolve).data);
   LOG_DEBUG("  : %s\n", fmtInstruction(*evidence).data);
   bool success = false;
   switch (toResolve->type) {
   case NONE:
-    LOG_DEBUG("No data\n");
     return false;
   case EXACT:
-    LOG_DEBUG("Already resolved\n");
     return false;
   case RELATIVE:
     success = resolveRelative(toResolve, evidence);
@@ -217,18 +214,23 @@ bool resolve(Instruction *toResolve, const Instruction *evidence) {
     break;
   }
   if (success) {
-    LOG_DEBUG("Success :)\n");
     LOG_DEBUG("  > %s\n", fmtInstruction(*toResolve).data);
-
   } else {
-    LOG_DEBUG("Nothin'\n");
+    LOG_DEBUG("  ?\n");
   }
   return false;
 }
 
+void voidInstruction(Instruction *toVoid) {
+  LOG_DEBUG("Voiding %s\n", fmtInstruction(*toVoid).data);
+  memset(toVoid, 0, sizeof(*toVoid));
+}
+
 /** List of instructions, grouped by label. */
+#define LIST_SIZE 1024
+#define SUBLIST_SIZE 3
 typedef struct List {
-  Instruction data[1024][3];
+  Instruction data[LIST_SIZE][SUBLIST_SIZE];
 } List;
 
 List *newList() {
@@ -263,6 +265,10 @@ void printList(List *list) {
     return;
   }
   for (int i = 0; i < 1024; i++) {
+    if (list->data[i][0].type == NONE) {
+      return;
+    }
+    printf("%d - ", i);
     printLabel(list->data[i]);
   }
 }
@@ -337,6 +343,42 @@ int main() {
   List *all = parseInstruction();
   printList(all);
 
+  return 0;
+
+  bool again = true;
+  int loopCount = 0;
+  while (again) {
+    LOG_DEBUG("scan %d\n", loopCount);
+    again = false;
+    for (int i = 0; i < LIST_SIZE; i++) {
+      if (all->data[i][0].type == NONE) {
+        break;
+      }
+      for (int j = 0; j < SUBLIST_SIZE; j++) {
+        if (all->data[i][j].type == NONE) {
+          break;
+        }
+        for (int m = 0; m < LIST_SIZE; m++) {
+          if (i == m) {
+            continue;
+          }
+          if (all->data[m][0].type == NONE) {
+            break;
+          }
+          for (int n = 0; n < SUBLIST_SIZE; n++) {
+            if (all->data[m][n].type == NONE) {
+              break;
+            }
+            again = again || resolve(&all->data[i][j], &all->data[m][n]);
+            if (again) {
+              LOG_DEBUG("SUCCESS AT %d %d\n", i, m);
+            }
+          }
+        }
+      }
+    }
+    loopCount++;
+  }
   free(all);
 
   return 0;
