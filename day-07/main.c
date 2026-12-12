@@ -49,8 +49,6 @@ bool coEq(Coord left, Coord right) {
   return left.x == right.x && left.y == right.y;
 }
 
-void handle_sigterm(int sig) { _Exit(EXIT_SUCCESS); }
-
 typedef struct Label {
   char data[7];
 } Label;
@@ -228,33 +226,118 @@ bool resolve(Instruction *toResolve, const Instruction *evidence) {
   return false;
 }
 
-/** All parsed instructions, grouped by label. */
-Instruction all[1024][3];
+/** List of instructions, grouped by label. */
+typedef struct List {
+  Instruction data[1024][3];
+} List;
 
-int main() {
-  Instruction exact = newExact(newLabel("A"), newCoord(10, 20));
-  Instruction relative =
-      newRelative(newLabel("B"), exact.label, newCoord(-5, 5));
-  Instruction between = newBetween2(newLabel("C"), exact.label, relative.label);
+List *newList() {
+  List *list = calloc(1, sizeof(List));
+  return list;
+}
 
-  Instruction instructions[3] = {exact, relative, between};
-  bool again = true;
-  while (again) {
-    again = false;
-    for (int i = 0; i < 3; i++) {
-      for (int j = 0; j < 3; j++) {
-        if (i == j) {
-          continue;
+void add(List *list, Instruction new) {
+  int i = 0;
+  while (true) {
+    Instruction *instructions = list->data[i];
+    if (instructions[0].type == NONE) {
+      instructions[0] = new;
+      return;
+    }
+    if (labelEq(instructions[0].label, new.label)) {
+      for (int j = 1; j < 3; j++) {
+        if (instructions[j].type == NONE) {
+          instructions[j] = new;
+          return;
         }
-        again = again || resolve(&instructions[i], &instructions[j]);
       }
     }
+    i++;
   }
+}
 
-  LOG_DEBUG("\n");
-  for (int i = 0; i < 3; i++) {
-    LOG_DEBUG("+ %s\n", fmtInstruction(instructions[i]).data);
+void printLabel(Instruction labels[3]);
+
+void printList(List *list) {
+  if (!getenv("DEBUG")) {
+    return;
   }
+  for (int i = 0; i < 1024; i++) {
+    printLabel(list->data[i]);
+  }
+}
+
+void printLabel(Instruction labels[3]) {
+  if (labels[0].type == NONE) {
+    return;
+  }
+  printf("%s: \n", labels[0].label.data);
+  for (int j = 0; j < 3; j++) {
+    if (labels[j].type == NONE) {
+      continue;
+    }
+    printf("  %s,\n", fmtInstruction(labels[j]).data);
+  }
+}
+
+/** Find index of nth instance of c in s */
+char *nthChar(char *s, char c, int n) {
+  for (int i = 0; i < n; i++) {
+    s = strchr(s, c) + 1;
+    if (s == NULL) {
+      return NULL;
+    }
+  }
+  return s;
+}
+
+List *parseInstruction() {
+  char line[1024];
+  List *instructions = newList();
+  while (fgets(line, sizeof(line), stdin)) {
+    line[strcspn(line, "\r\n")] = '\0';
+    char *secondSpace = nthChar(line, ' ', 2);
+    if (secondSpace == NULL) {
+      continue;
+    }
+
+    Label label;
+    Label a;
+    Label b;
+    Coord pos;
+    Instruction instruction;
+    switch (secondSpace[0]) {
+    // ... is at ...
+    case 'a':
+      sscanf(line, "%s is at %lf,%lf", label.data, &pos.x, &pos.y);
+      instruction = newExact(label, pos);
+      break;
+
+    // ... is between ...
+    case 'b':
+      sscanf(line, "%s is between %s and %s", label.data, a.data, b.data);
+      instruction = newBetween2(label, a, b);
+      break;
+
+    // ... is +/- from ...
+    case '+':
+    case '-':
+      sscanf(line, "%s is %lf,%lf from %s", label.data, &pos.x, &pos.y, a.data);
+      instruction = newRelative(label, a, pos);
+      break;
+    default:
+      printf("Cannot parse line! %s\n", line);
+    }
+    add(instructions, instruction);
+  }
+  return instructions;
+}
+
+int main() {
+  List *all = parseInstruction();
+  printList(all);
+
+  free(all);
 
   return 0;
 }
