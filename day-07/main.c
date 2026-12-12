@@ -275,17 +275,67 @@ void printList(List *list) {
   }
 }
 
+void printLabels(Instruction *labels, int numLabels);
 void printLabel(Instruction labels[3]) {
+  if (labels == NULL) {
+    return;
+  }
   if (labels[0].type == NONE) {
     return;
   }
   printf("%s: \n", labels[0].label.data);
-  for (int j = 0; j < 3; j++) {
+  printLabels(labels, 3);
+}
+
+void printLabels(Instruction *labels, int numLabels) {
+  if (numLabels == 0) {
+    return;
+  }
+  for (int j = 0; j < numLabels; j++) {
     if (labels[j].type == NONE) {
       continue;
     }
     printf("  %s,\n", fmtInstruction(labels[j]).data);
   }
+}
+
+/** Find up to three instructions with a given label */
+Instruction *find(List *list, Label label) {
+  for (int i = 0; i < LIST_SIZE; i++) {
+    if (list->data[i][0].type == NONE) {
+      break;
+    }
+    if (labelEq(list->data[i][0].label, label)) {
+      return list->data[i];
+    }
+  }
+  return NULL;
+}
+
+/** Find everything that points at label, dependents included */
+void search(List *list, Label label) {
+  Instruction found[48];
+  int numFound = 0;
+  if (labelEq(newLabel(""), label)) {
+    printf("CANNOT SEARCH FOR AN EMPTY LABEL\n");
+  }
+  for (int i = 0; i < LIST_SIZE; i++) {
+    Instruction *labelledInstructions = list->data[i];
+    if (labelledInstructions[0].type == NONE) {
+      break;
+    }
+    for (int j = 0; j < SUBLIST_SIZE; j++) {
+      Instruction instruction = labelledInstructions[j];
+      if (instruction.type == NONE) {
+        break;
+      }
+      if (labelEq(instruction.label, label) || labelEq(instruction.a, label) ||
+          labelEq(instruction.b, label)) {
+        found[numFound++] = instruction;
+      }
+    }
+  }
+  printLabels(found, numFound);
 }
 
 int countExact(List *list) {
@@ -397,7 +447,10 @@ int main() {
     loopCount++;
   }
   printList(all);
-  LOG_DEBUG("Num solved: %d", countExact(all));
+  LOG_DEBUG("Num solved: %d\n", countExact(all));
+  printLabel(find(all, newLabel("SHOVEL")));
+  search(all, newLabel("X"));
+
   free(all);
 
   return 0;
