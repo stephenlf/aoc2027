@@ -195,8 +195,8 @@ bool resolveRelative(Instruction *relative, const Instruction *exact) {
 }
 
 bool resolve(Instruction *toResolve, const Instruction *evidence) {
-  LOG_DEBUG("  : %s\n", fmtInstruction(*toResolve).data);
-  LOG_DEBUG("  : %s\n", fmtInstruction(*evidence).data);
+  // LOG_DEBUG("  : %s\n", fmtInstruction(*toResolve).data);
+  // LOG_DEBUG("  : %s\n", fmtInstruction(*evidence).data);
   bool success = false;
   switch (toResolve->type) {
   case NONE:
@@ -213,12 +213,12 @@ bool resolve(Instruction *toResolve, const Instruction *evidence) {
     success = narrowBetween(toResolve, evidence);
     break;
   }
-  if (success) {
-    LOG_DEBUG("  > %s\n", fmtInstruction(*toResolve).data);
-  } else {
-    LOG_DEBUG("  ?\n");
-  }
-  return false;
+  // if (success) {
+  //   LOG_DEBUG("  > %s\n", fmtInstruction(*toResolve).data);
+  // } else {
+  //   LOG_DEBUG("  ?\n");
+  // }
+  return success;
 }
 
 void voidInstruction(Instruction *toVoid) {
@@ -253,6 +253,8 @@ void add(List *list, Instruction new) {
           return;
         }
       }
+      printf("!SUBLIST BUFFER SIZE TOO SMALL TO FIT %s\n",
+             fmtInstruction(new).data);
     }
     i++;
   }
@@ -286,6 +288,24 @@ void printLabel(Instruction labels[3]) {
   }
 }
 
+int countExact(List *list) {
+  int acc = 0;
+  for (int i = 0; i < LIST_SIZE; i++) {
+    if (list->data[i][0].type == NONE) {
+      break;
+    }
+    for (int j = 0; j < SUBLIST_SIZE; j++) {
+      if (list->data[i][j].type == NONE) {
+        break;
+      }
+      if (list->data[i][j].type == EXACT) {
+        acc++;
+      }
+    }
+  }
+  return acc;
+}
+
 /** Find index of nth instance of c in s */
 char *nthChar(char *s, char c, int n) {
   for (int i = 0; i < n; i++) {
@@ -316,20 +336,21 @@ List *parseInstruction() {
     // ... is at ...
     case 'a':
       sscanf(line, "%s is at %lf,%lf", label.data, &pos.x, &pos.y);
-      instruction = newExact(label, pos);
+      add(instructions, newExact(label, pos));
       break;
 
     // ... is between ...
     case 'b':
       sscanf(line, "%s is between %s and %s", label.data, a.data, b.data);
-      instruction = newBetween2(label, a, b);
+      add(instructions, newBetween2(label, a, b));
       break;
 
     // ... is +/- from ...
     case '+':
     case '-':
       sscanf(line, "%s is %lf,%lf from %s", label.data, &pos.x, &pos.y, a.data);
-      instruction = newRelative(label, a, pos);
+      add(instructions, newRelative(label, a, pos));
+      add(instructions, newRelative(a, label, coMult(pos, -1)));
       break;
     default:
       printf("Cannot parse line! %s\n", line);
@@ -342,8 +363,7 @@ List *parseInstruction() {
 int main() {
   List *all = parseInstruction();
   printList(all);
-
-  return 0;
+  LOG_DEBUG("Num solved: %d", countExact(all));
 
   bool again = true;
   int loopCount = 0;
@@ -370,15 +390,14 @@ int main() {
               break;
             }
             again = again || resolve(&all->data[i][j], &all->data[m][n]);
-            if (again) {
-              LOG_DEBUG("SUCCESS AT %d %d\n", i, m);
-            }
           }
         }
       }
     }
     loopCount++;
   }
+  printList(all);
+  LOG_DEBUG("Num solved: %d", countExact(all));
   free(all);
 
   return 0;
