@@ -15,7 +15,6 @@
 #define LEN(a) (sizeof(a) / sizeof((a)[0]))
 
 #define EXPR_COUNT 1023
-#define LABEL_SIZE 8
 
 typedef struct Coord {
   double x;
@@ -39,7 +38,7 @@ Coord coAdd(Coord left, Coord right) {
   return left;
 }
 
-Coord coMult(Coord coord, int64_t scalar) {
+Coord coMult(Coord coord, double scalar) {
   coord.x *= scalar;
   coord.y *= scalar;
   return coord;
@@ -109,7 +108,7 @@ Fmt fmtInstruction(Instruction instruction) {
     break;
   case BETWEEN1:
     snprintf(fmt.data, sizeof(fmt.data),
-             "Instruction(type=BETWEEN1, label='%s', a='%s', b=(%.2f, %.2f))",
+             "Instruction(type=BETWEEN1, label='%s', a='%s', b=(%.2f,%.2f))",
              instruction.label.data, instruction.a.data, instruction.pos.x,
              instruction.pos.y);
     break;
@@ -263,7 +262,7 @@ void add(List *list, Instruction new) {
 void printLabel(Instruction labels[3]);
 
 void printList(List *list) {
-  if (!getenv("DEBUG")) {
+  if (!getenv("DEBUG") && false) {
     return;
   }
   for (int i = 0; i < 1024; i++) {
@@ -410,9 +409,164 @@ List *parseInstruction() {
   return instructions;
 }
 
+typedef struct Matrix {
+  int height;
+  int numLabels;
+  Label labels[EXPR_COUNT];
+  Coord data[EXPR_COUNT][EXPR_COUNT];
+} Matrix;
+
+int getIndex(Matrix *matrix, Label label);
+
+Matrix *initMatrix() {
+  Matrix *matrix = calloc(1, sizeof *matrix + 1);
+  if (matrix == NULL) {
+    return NULL;
+  }
+  LOG_DEBUG("Initializing matrix with size %zu\n", sizeof *matrix);
+  matrix->height = 0;
+  matrix->numLabels = 0;
+  getIndex(matrix, newLabel("const"));
+  return matrix;
+}
+
+/** Get index of label in matrix. Index 0 is reserved for constants. */
+int getIndex(Matrix *matrix, Label label) {
+  Label *labels = matrix->labels;
+  for (int i = 0; i <= matrix->numLabels; i++) {
+    if (labelEq(label, labels[i])) {
+      // Found existing label
+      return i;
+    }
+  }
+  matrix->labels[matrix->numLabels++] = label;
+  return matrix->numLabels - 1;
+}
+
+/** Get row (Coord row[EXPR_COUNT]) by index */
+Coord *getRow(Matrix *matrix, int i) {
+  if (i > EXPR_COUNT) {
+    return NULL;
+  }
+  return matrix->data[i];
+}
+
+/** Swap rows i and j in place */
+void swapRows(Matrix *matrix, int i, int j) {
+  Coord tmp[EXPR_COUNT] = {};
+  memcpy(tmp, matrix->data[i], sizeof(Coord) * EXPR_COUNT);
+  memcpy(matrix->data[i], matrix->data[j], sizeof(Coord) * EXPR_COUNT);
+  memcpy(matrix->data[j], tmp, sizeof(Coord) * EXPR_COUNT);
+}
+
+/** Load EXACT formula onto current final row of matrix */
+void loadExact(Matrix *matrix, const Instruction *exact) {
+  if (exact->type != EXACT) {
+    return;
+  }
+  int labelId = getIndex(matrix, exact->label);
+  LOG_DEBUG("Idx %d\n", labelId);
+  Coord *row = matrix->data[matrix->height++];
+  row[0] = exact->pos;
+  row[labelId] = newCoord(1., 1.);
+}
+
+/** Load RELATIVE formula onto current final row of matrix */
+void loadRelative(Matrix *matrix, const Instruction *relative) {
+  if (relative->type != RELATIVE) {
+    return;
+  }
+  int labelId = getIndex(matrix, relative->label);
+  int relativeToId = getIndex(matrix, relative->a);
+  LOG_DEBUG("Idx %d : %d\n", labelId, relativeToId);
+  Coord *row = matrix->data[matrix->height++];
+  row[0] = relative->pos;
+  row[labelId] = newCoord(1., 1.);
+  row[relativeToId] = newCoord(-1., -1.);
+}
+
+/** Load Between1 formula onto current final row of matrix */
+void loadBetween1(Matrix *matrix, const Instruction *between1) {
+  if (between1->type != BETWEEN1) {
+    return;
+  }
+  int labelId = getIndex(matrix, between1->label);
+  int aId = getIndex(matrix, between1->a);
+  Coord *row = matrix->data[matrix->height++];
+  row[0] = coMult(between1->pos, 0.5);
+  row[labelId] = newCoord(-1., -1.);
+  row[aId] = newCoord(0.5, 0.5);
+}
+
+/** Load BETWEEN2 formula onto current final row of matrix */
+void loadBetween2(Matrix *matrix, const Instruction *between2) {
+  if (between2->type != BETWEEN2) {
+    return;
+  }
+  int labelId = getIndex(matrix, between2->label);
+  int aId = getIndex(matrix, between2->a);
+  int bId = getIndex(matrix, between2->b);
+  Coord *row = matrix->data[matrix->height++];
+  row[labelId] = newCoord(-1., -1.);
+  row[aId] = newCoord(0.5, 0.5);
+  row[bId] = newCoord(0.5, 0.5);
+}
+
+void printMatrix(Matrix *matrix) {
+  printf("%27s", matrix->labels[0].data);
+  for (int i = 1; i < matrix->numLabels; i++) {
+    printf("%9s", matrix->labels[i].data);
+  }
+  printf("\n");
+  for (int i = 0; i < matrix->height; i++) {
+    printf("(%12.1lf, %12.1lf)", matrix->data[i][0].x, matrix->data[i][0].y);
+    for (int j = 1; j < matrix->numLabels; j++) {
+      printf("%8.1f,", matrix->data[i][j].x);
+    }
+    printf("\n");
+  }
+}
+
+void loadAll(Matrix *matrix, List *list) {
+  for (int i = 0; i < LIST_SIZE; i++) {
+    if (list->data[i][0].type == NONE) {
+      break;
+    }
+    for (int j = 0; j < SUBLIST_SIZE; j++) {
+      if (list->data[i][j].type == NONE) {
+        break;
+      }
+      Instruction *instruction = &list->data[i][j];
+      LOG_DEBUG("Loading %s\n", fmtInstruction(*instruction).data);
+      switch (instruction->type) {
+      case NONE:
+        continue;
+        break;
+      case EXACT:
+        loadExact(matrix, instruction);
+        continue;
+        break;
+      case RELATIVE:
+        loadRelative(matrix, instruction);
+        continue;
+        break;
+      case BETWEEN1:
+        loadBetween1(matrix, instruction);
+        continue;
+        break;
+      case BETWEEN2:
+        loadBetween2(matrix, instruction);
+        continue;
+        break;
+      }
+    }
+  }
+  return;
+}
+
 int main() {
   List *all = parseInstruction();
-  printList(all);
+  //  printList(all);
   LOG_DEBUG("Num solved: %d", countExact(all));
 
   bool again = true;
@@ -449,8 +603,12 @@ int main() {
   printList(all);
   LOG_DEBUG("Num solved: %d\n", countExact(all));
   printLabel(find(all, newLabel("SHOVEL")));
-  search(all, newLabel("X"));
+  Matrix *matrix = initMatrix();
+  return 0;
+  loadAll(matrix, all);
+  printMatrix(matrix);
 
+  free(matrix);
   free(all);
 
   return 0;
