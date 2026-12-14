@@ -41,3 +41,15 @@ with open(Path(sys.argv[1]), "r") as file:
             curr_room.recurse.append(list(iter(line)))
 
 print(rooms)
+
+
+def solve(room: list[list[Cost]]) -> Cost:
+    start = (0, len(room) // 2)
+    top = (len(room) // 2, 0)
+    bottom = (len(room) // 2, len(room) - 1)
+    right = (len(room) - 1, len(room) // 2)
+
+    cost = Cost(0, 0, 0, 0)
+    for end in (top, bottom, right):
+        seen: list[tuple[int, int]] = set()
+        trav: list[tuple[int, int]] = []

@@ -14,7 +14,7 @@
 #define LEN(a) (sizeof(a) / sizeof((a)[0]))
 
 char seed[9];
-uint start;
+uint64_t start;
 uint length;
 
 void clearLine() {
@@ -25,7 +25,7 @@ void clearLine() {
 void parseInput() {
   scanf("Seed: %8[^\n]", seed);
   clearLine();
-  scanf("Password start: %d[^\n]", &start);
+  scanf("Password start: %ld[^\n]", &start);
   clearLine();
   scanf("Password length: %d[^\n]", &length);
 }
@@ -123,6 +123,39 @@ char *part1() {
   password.start[length] = '\0';
 
   return password.start;
+}
+
+/** Find xth triangular number */
+int64_t triangular(int64_t x) { return x * (x + 1) / 2; }
+
+/** Max triangular number <= n */
+int64_t maxTriangularLE(int64_t n) {
+  int64_t x = 0;
+  while (triangular(x) <= n) {
+    x++;
+  }
+  return triangular(x);
+}
+
+/**
+ * Use the algorithm to find the character N:
+ * 1. n = N - seedLen
+ * 2. Find greatest triangular number t > n
+ * 3. The index of t is the (t - 1)th triangular number + 1
+ * 3. Increment t - n = m times
+ * 4. The index c of the character you need is t - m.
+ *
+ * i.e. c = 2t - n
+ *
+ *
+ *
+ * Recursively solve for N until N <= seedLen, then pull from
+ * seed.
+ */
+char *part2(char *seed, int64_t start, int len) {
+  int seedLen = strlen(seed);
+  int64_t n = start - seedLen;
+  int64_t t = maxTriangularLE(n);
 }
 
 int main(void) {
