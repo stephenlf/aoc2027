@@ -299,8 +299,27 @@ int64_t solveJumpTable(char input[NUM_LINES][LINE_WIDTH]) {
   return soln;
 }
 
+/**
+ * Treat each line as a single, 64-bit number and operate accordingly.
+ *
+ * New hash: (1 << ((ord(x) >> 2) ^ (ord(x) >> 3) & 0b111)) >> 25, then check
+ * for exactly 1 bit set. Although, will that work with SWAR?
+ */
+int64_t solveScalar(char input[NUM_LINES][LINE_WIDTH]) {
+  int64_t soln = 0;
+  // Cast to array of 64-bit numbers
+  uint64_t *data = (uint64_t *)input;
+  for (int i = 0; i < NUM_LINES; i++) {
+    printf("%16lx\n", data[i]);
+  }
+  return soln;
+}
+
 int main(void) {
   loadInput();
+
+  solveScalar(input);
+  return 0;
 
   printf("solveNaive\n");
   fprintf(stderr, "solveNaive\n");
