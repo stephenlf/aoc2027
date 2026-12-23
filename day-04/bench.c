@@ -302,9 +302,23 @@ int64_t solveJumpTable(char input[NUM_LINES][LINE_WIDTH]) {
 /**
  * Treat each line as a single, 64-bit number and operate accordingly.
  *
- * New hash: (1 << ((ord(x) >> 2) ^ (ord(x) >> 3) & 0b111)) >> 25, then check
- * for exactly 1 bit set. Although, will that work with SWAR?
+ * New hash turns "?" and "\0" into 0x0. Must check for EXACTLY ONE bit set.
+ *
+ * Benchmark hash against SIMD intrinsic __mm256_shuffle_epi8.
  */
+int64_t hashSWAR(int64_t line) {
+  const uint64_t ones = 0x0101010101010101ULL;
+  uint64_t h = ((i >> 2) & (i >> 3)) & 0x0707070707070707ULL;
+  uint64_t x = ones;
+  uint64_t m1 = (h & ones) * 0xFF;
+  uint64_t m2 = ((h >> 1) & ones) * 0xFF;
+  uint64_t m4 = ((h >> 2) & ones) * 0xFF;
+  x = (x & ~m1) | ((x & m1) << 1);
+  x = (x & ~m2) | ((x & m2) << 2);
+  x = (x & ~m4) | ((x & m4) << 4);
+  return (x >> 1) & 0x7F7F7F7F7F7F7F7F;
+}
+
 int64_t solveScalar(char input[NUM_LINES][LINE_WIDTH]) {
   int64_t soln = 0;
   // Cast to array of 64-bit numbers
