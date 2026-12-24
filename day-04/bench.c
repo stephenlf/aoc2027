@@ -317,7 +317,7 @@ int64_t solveJumpTable(char input[NUM_LINES][LINE_WIDTH]) {
  *
  * TODO: Benchmark hash against SIMD intrinsic __mm256_shuffle_epi8.
  */
-static inline __attribute__((always_inline)) uint64_t hashSWAR(int64_t line) {
+static inline __attribute__((always_inline)) uint64_t hashSWAR(uint64_t line) {
   const uint64_t ones = 0x0101010101010101ULL;
   uint64_t h = ((line >> 2) ^ (line >> 3)) & 0x0707070707070707ULL;
   uint64_t x = ones;
@@ -383,6 +383,66 @@ int64_t solveSWAR(char input[NUM_LINES][LINE_WIDTH]) {
   return soln;
 }
 
+static inline __attribute__((always_inline)) int
+solveAutoVectorLine(const uint64_t line) {
+  uint64_t hashed = hashSWAR(line);
+  uint64_t r;
+
+  // mod 1
+  r = hashed | (hashed >> 32);
+  r |= r >> 16;
+  r |= r >> 8;
+  bool f1 = hasConflict(r & 0xFF);
+
+  // mod 2
+  r = hashed | (hashed >> 32);
+  r |= r >> 16;
+  bool f2 = hasConflict(r & 0xFFFF);
+
+  // mod 3
+  r = hashed | (hashed >> 24) | (hashed >> 48);
+  bool f3 = hasConflict(r & 0xFFFFFF);
+
+  r = hashed | (hashed >> (8 * 4));
+  bool f4 = hasConflict(r);
+
+  r = hashed | (hashed >> (8 * 5));
+  bool f5 = hasConflict(r);
+  r = hashed | (hashed >> (8 * 6));
+  bool f6 = hasConflict(r);
+  r = hashed | (hashed >> (8 * 7));
+  bool f7 = hasConflict(r);
+
+  return 1 + (f1) + (f1 & f2) + (f1 & f2 & f3) + (f1 & f2 & f3 & f4) +
+         (f1 & f2 & f3 & f4 & f5) + (f1 & f2 & f3 & f4 & f5 & f6) +
+         (f1 & f2 & f3 & f4 & f5 & f6 & f7);
+}
+
+int64_t solveAutoVector(char input[NUM_LINES][LINE_WIDTH]) {
+  int64_t soln = 0;
+  // Cast to array of 64-bit numbers
+  uint64_t *data = (uint64_t *)input;
+  for (int i = 0; i < NUM_LINES; i++) {
+    uint64_t line = data[i];
+    int count = solveAutoVectorLine(line);
+    soln += count;
+  }
+  return soln;
+}
+
+int64_t solveAutoVectorSimd4(char input[NUM_LINES][LINE_WIDTH]) {
+  int64_t soln = 0;
+  // Cast to array of 64-bit numbers
+  uint64_t *data = (uint64_t *)input;
+  for (int i = 0; i < NUM_LINES; i++) {
+    uint64_t line;
+    memcpy(&line, &data[i], sizeof(line));
+    int count = solveAutoVectorLine(line);
+    soln += count;
+  }
+  return soln;
+}
+
 int main(void) {
   loadInput();
 
@@ -406,6 +466,17 @@ int main(void) {
   printf("solveSWAR\n");
   fprintf(stderr, "solveSWAR\n");
   benchmark(solveSWAR);
+
+  printf("solveAutoVector\n");
+  fprintf(stderr, "solveAutoVector\n");
+  benchmark(solveAutoVector);
+
+  // Weird quirk. Simply including this function (which is
+  // identical to solveAutoVetcor) causes solveSWAR to speed
+  // up to be even faster than solveAutoVector!
+  // printf("solveAutoVectorSimd4\n");
+  // fprintf(stderr, "solveAutoVectorSimd4\n");
+  // benchmark(solveAutoVectorSimd4);
 
   return 0;
 }
