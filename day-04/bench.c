@@ -1,9 +1,9 @@
-#define _POSIX_C_SOURCE 199309L
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/cdefs.h>
 #include <time.h>
 
 /**
@@ -304,36 +304,87 @@ int64_t solveJumpTable(char input[NUM_LINES][LINE_WIDTH]) {
  *
  * New hash turns "?" and "\0" into 0x0. Must check for EXACTLY ONE bit set.
  *
- * Benchmark hash against SIMD intrinsic __mm256_shuffle_epi8.
+ * Hash results:
+ *   r: 00000010
+ *   o: 00100000
+ *   y: 00000001
+ *   g: 00010000
+ *   b: 00001000
+ *   v: 00000100
+ *   ?: 00000000
+ *  \0: 00000000
+ * Notice that the top two bits are 0.
+ *
+ * TODO: Benchmark hash against SIMD intrinsic __mm256_shuffle_epi8.
  */
-int64_t hashSWAR(int64_t line) {
+static inline __attribute__((always_inline)) uint64_t hashSWAR(int64_t line) {
   const uint64_t ones = 0x0101010101010101ULL;
-  uint64_t h = ((i >> 2) & (i >> 3)) & 0x0707070707070707ULL;
+  uint64_t h = ((line >> 2) ^ (line >> 3)) & 0x0707070707070707ULL;
   uint64_t x = ones;
+  // Bitmask of bytes with first bit (rightmost) set
   uint64_t m1 = (h & ones) * 0xFF;
+  // Bitmask of bytes with 2nd bit set
   uint64_t m2 = ((h >> 1) & ones) * 0xFF;
+  // Bitmask of bytes with 3rd bit set
   uint64_t m4 = ((h >> 2) & ones) * 0xFF;
+  // Bump flag left 1 if m1 mask set
   x = (x & ~m1) | ((x & m1) << 1);
+  // Bump flag left 2 if m2 mask set
   x = (x & ~m2) | ((x & m2) << 2);
+  // Bump flag left 4 if m4 mask set
   x = (x & ~m4) | ((x & m4) << 4);
   return (x >> 1) & 0x7F7F7F7F7F7F7F7F;
 }
 
-int64_t solveScalar(char input[NUM_LINES][LINE_WIDTH]) {
+static inline __attribute__((always_inline)) bool hasConflict(uint64_t line) {
+  const uint64_t HIGH = 0x8080808080808080ULL;
+  const uint64_t ONE = 0x0101010101010101ULL;
+  return (line & ((line | HIGH) - ONE)) != 0;
+}
+
+static inline __attribute__((always_inline)) int solveSWARLine(uint64_t line) {
+  uint64_t hashed = hashSWAR(line);
+  uint64_t r;
+
+  // mod 1
+  r = hashed | (hashed >> 32);
+  r |= r >> 16;
+  r |= r >> 8;
+  if (!hasConflict(r & 0xFF))
+    return 1;
+
+  // mod 2
+  r = hashed | (hashed >> 32);
+  r |= r >> 16;
+  if (!hasConflict(r & 0xFFFF))
+    return 2;
+
+  // mod 3
+  r = hashed | (hashed >> 24) | (hashed >> 48);
+  if (!hasConflict(r & 0xFFFFFF))
+    return 3;
+  for (unsigned n = 4; n < 8; n++) {
+    r = hashed | (hashed >> (8 * n));
+    if (!hasConflict(r))
+      return n;
+  }
+  return 8;
+}
+
+int64_t solveSWAR(char input[NUM_LINES][LINE_WIDTH]) {
   int64_t soln = 0;
   // Cast to array of 64-bit numbers
   uint64_t *data = (uint64_t *)input;
   for (int i = 0; i < NUM_LINES; i++) {
-    printf("%16lx\n", data[i]);
+    uint64_t line = data[i];
+    int count = solveSWARLine(line);
+    soln += count;
   }
   return soln;
 }
 
 int main(void) {
   loadInput();
-
-  solveScalar(input);
-  return 0;
 
   printf("solveNaive\n");
   fprintf(stderr, "solveNaive\n");
@@ -352,9 +403,9 @@ int main(void) {
   fprintf(stderr, "solveJumpTable\n");
   benchmark(solveJumpTable);
 
-  // printf("solveHashSingleParse\n");
-  // fprintf(stderr, "solveHashSingleParse\n");
-  //  benchmark(solveHashSingleParse);
+  printf("solveSWAR\n");
+  fprintf(stderr, "solveSWAR\n");
+  benchmark(solveSWAR);
 
   return 0;
 }
